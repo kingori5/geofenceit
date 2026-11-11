@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in | GeofenceIT</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="auth.css">
+</head>
+<body>
+    <section id="nav">
+        <div class="logo">
+            <img src="1.png" alt="logo">
+        </div>
+        <div class="button">
+            <a href="/about.html" class="btn1">About</a>
+            <a href="/home" class="btn2">Home</a>
+            <a href="/vehicle" class="btn3">Vehicle</a>
+            <a href="/geofence" class="btn4">Geofence</a>
+            <a href="/login.html" class="btn5">Sign In</a>
+        </div>
+    </section>
+
+    <main class="auth">
+        <form id="login-form" class="auth-card" novalidate>
+            <h1>Sign in</h1>
+            <p class="sub">Sign in to manage your geofences.</p>
+            <p id="form-error" class="error" role="alert" hidden></p>
+
+            <label for="identifier">Email or username</label>
+            <input id="identifier" type="text" autocomplete="username" required>
+
+            <label for="password">Password</label>
+            <input id="password" type="password" autocomplete="current-password" data-pw required>
+
+            <label class="show"><input id="show-password" type="checkbox"> Show password</label>
+
+            <button type="submit">Sign in</button>
+            <p class="alt">New here? <a href="register.html">Create an account</a></p>
+        </form>
+    </main>
+    <script src="auth.js"></script>
+</body>
+</html>

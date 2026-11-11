@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My geofences | GeofenceIT</title>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+    <link rel="stylesheet" href="geofence.css">
+</head>
+
+<body>
+
+    <header class="top">
+        <a class="brand" href="/">GeofenceIT</a>
+        <nav>
+            <a href="/home.html">Home</a>
+            <a href="/geofence" class="on">My geofences</a>
+            <button id="logout" class="link" type="button">Sign out</button>
+        </nav>
+    </header>
+
+    <div class="layout">
+
+        <!-- Creating the user profile section to display user details and geofence summary -->
+        <aside class="profile">
+            <div class="avatar" id="avatar"></div>
+            <h1 id="username"></h1>
+            <p class="muted" id="email"></p>
+
+            <h2>Summary</h2>
+            <p class="muted" id="count"></p>
+        </aside>
+
+        <main>
+
+            <!-- Adding search and filter options and a button for creating new geofences -->
+            <div class="toolbar">
+                <input id="search" type="search" placeholder="Search..." aria-label="Search geofences">
+
+                <select id="filter" aria-label="Filter by type">
+                    <option value="">All types</option>
+                    <option value="circle">Circle</option>
+                    <option value="polygon">Polygon</option>
+                    <option value="boundary">Boundary</option>
+                    <option value="geojson">GeoJSON</option>
+                </select>
+
+                <button id="new" class="btn-green" type="button">Create geofence</button>
+            </div>
+
+            <!-- Creating a table to display the geofence name, type, creation date and available actions -->
+            <table>
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Created</th>
+                        <th class="r">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+            </table>
+
+            <!-- Message when no geofences are available -->
+            <p id="empty" class="muted" hidden></p>
+        </main>
+    </div>
+
+    <!-- Creating a modal window for adding new geofences -->
+    <div id="modal" class="modal" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-title">
+
+            <!-- Adding the modal heading and close button -->
+            <div class="sheet-head">
+                <h2 id="m-title">Create geofence</h2>
+                <button id="close" class="x" type="button" aria-label="Close">&times;</button>
+            </div>
+
+            <div class="sheet-body">
+                <div class="controls" id="controls">
+
+                    <!-- Adding an input field for entering the geofence name -->
+                    <label for="g-name">Name</label>
+                    <input id="g-name" maxlength="60" autocomplete="off">
+
+                    <!-- Adding tabs to select the preferred geofence creation method -->
+                    <div class="tabs">
+                        <button type="button" data-m="circle" aria-selected="true">Circle</button>
+                        <button type="button" data-m="polygon" aria-selected="false">Draw polygon</button>
+                        <button type="button" data-m="boundary" aria-selected="false">Boundary</button>
+                        <button type="button" data-m="geojson" aria-selected="false">GeoJSON</button>
+                    </div>
+
+                    <!-- Creating controls for setting the centre point and radius of a circular geofence -->
+                    <section data-pane="circle">
+                        <p class="muted">Click the map to place the centre, then set the radius.</p>
+
+                        <label for="radius">Radius</label>
+                        <div class="row">
+                            <input id="radius" type="number" min="1" value="500">
+
+                            <select id="unit" aria-label="Unit">
+                                <option value="1">metres</option>
+                                <option value="1000">kilometres</option>
+                            </select>
+                        </div>
+                    </section>
+
+                    <!-- Adding controls for drawing polygon geofences -->
+                    <section data-pane="polygon" hidden>
+                        <p class="muted">Click the map to add corners. You need at least 3.</p>
+
+                        <div class="row">
+                            <button id="undo" class="btn" type="button">Undo last point</button>
+                            <button id="clear" class="btn" type="button">Clear</button>
+                        </div>
+                    </section>
+
+                    <!-- Adding options for searching and selecting existing administrative boundaries -->
+                    <section data-pane="boundary" hidden>
+                        <label for="level">Level</label>
+
+                        <select id="level">
+                            <option value="country">Country</option>
+                            <option value="county">County</option>
+                            <option value="subcounty">Sub-county</option>
+                            <option value="ward">Ward</option>
+                        </select>
+
+                        <label for="bq">Name</label>
+
+                        <div class="row">
+                            <input id="bq" placeholder="e.g. Nairobi" autocomplete="off">
+                            <button id="bsearch" class="btn" type="button">Search</button>
+                        </div>
+
+                        <!-- Displaying the search results for the selected administrative boundary -->
+                        <ul id="results"></ul>
+                    </section>
+
+                    <!-- Adding options for uploading or pasting GeoJSON spatial data -->
+                    <section data-pane="geojson" hidden>
+                        <label for="gfile">Upload a .geojson or .json file</label>
+                        <input id="gfile" type="file" accept=".geojson,.json">
+
+                        <label for="gtext">Or paste GeoJSON</label>
+                        <textarea id="gtext" rows="7" spellcheck="false"></textarea>
+
+                        <!-- Adding a button for previewing the imported GeoJSON on the map -->
+                        <button id="gpreview" class="btn" type="button">Preview on map</button>
+                    </section>
+
+                    <!-- Creating a section for displaying validation and error messages -->
+                    <p id="m-error" class="error" role="alert" hidden></p>
+
+                    <!-- Adding a button for saving the created geofence -->
+                    <button id="save" class="btn-green wide" type="button">Save geofence</button>
+
+                </div>
+
+                <!-- Creating a container for displaying the interactive Leaflet map -->
+                <div id="map"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Importing the Leaflet JavaScript library to enable map functionality -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+
+    <script src="geofence.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,43 @@
+.page { max-width: 900px; }
+.panel { margin-bottom: 24px; }
+.panel h2 { margin: 0 0 12px; color: #1a2b4c; font-size: 1.25rem; }
+.panel label { display: block; margin: 14px 0 6px; font-weight: 500; color: #1a2b4c; }
+.panel input:not([type="checkbox"]) {
+    width: 100%; box-sizing: border-box; padding: 12px 14px;
+    border: 1px solid #c9d3e3; border-radius: 12px; font-size: 1rem;
+}
+.panel input:focus-visible, .panel button:focus-visible { outline: 2px solid #00a9c4; outline-offset: 2px; }
+.panel .show { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+
+button.primary {
+    margin-top: 22px; padding: 12px 28px; border: 0; border-radius: 25px;
+    background: #1a2b4c; color: #fff; font-size: 1rem; cursor: pointer; transition: background-color .2s;
+}
+button.primary:hover { background: #00a9c4; }
+button:disabled { opacity: .6; cursor: wait; }
+
+.count { color: #5b6b85; font-size: .9rem; font-weight: 400; }
+.vehicles { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.vehicle { border: 1px solid #e1e8f2; border-radius: 16px; padding: 16px 18px; }
+.vehicle-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vehicle-name { font-weight: 600; color: #1a2b4c; }
+.plate {
+    display: inline-block; margin-left: 8px; padding: 2px 10px; border-radius: 8px;
+    background: #f4f7fb; border: 1px solid #c9d3e3; font-family: monospace; font-size: .9rem;
+}
+.meta { color: #5b6b85; font-size: .85rem; margin-top: 4px; }
+.actions { display: flex; gap: 8px; }
+.actions button {
+    padding: 8px 16px; border-radius: 20px; border: 1px solid #1a2b4c;
+    background: #fff; color: #1a2b4c; cursor: pointer;
+}
+.actions button:hover { background: #1a2b4c; color: #fff; }
+.actions .del { border-color: #b3261e; color: #b3261e; }
+.actions .del:hover { background: #b3261e; color: #fff; }
+.result {
+    margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: #f4f7fb;
+    font-size: .85rem; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto;
+}
+.result.bad { background: #fdecec; color: #b3261e; }

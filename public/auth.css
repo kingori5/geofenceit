@@ -1,0 +1,76 @@
+.auth, .page {
+    box-sizing: border-box;
+    padding: 110px 20px 40px;
+}
+.auth {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.page {
+    max-width: 900px;
+    margin: 0 auto;
+}
+.page h1, .auth-card h1 { margin: 0 0 4px; color: #1a2b4c; }
+.sub { margin: 0 0 20px; color: #5b6b85; }
+
+.auth-card, .panel {
+    background: #fff;
+    border-radius: 25px;
+    padding: 32px;
+    box-shadow: 0 8px 30px rgba(26, 43, 76, 0.1);
+}
+.auth-card {
+    width: 100%;
+    max-width: 420px;
+    display: flex;
+    flex-direction: column;
+}
+.auth-card label {
+    margin: 14px 0 6px;
+    font-weight: 500;
+    color: #1a2b4c;
+}
+.auth-card input:not([type="checkbox"]) {
+    padding: 12px 14px;
+    border: 1px solid #c9d3e3;
+    border-radius: 12px;
+    font-size: 1rem;
+}
+.auth-card input:focus-visible,
+.auth-card button:focus-visible {
+    outline: 2px solid #00a9c4;
+    outline-offset: 2px;
+}
+.auth-card .show {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 400;
+}
+.hint { margin: 6px 0 0; font-size: 0.875rem; color: #5b6b85; }
+
+.auth-card button {
+    margin-top: 22px;
+    padding: 12px;
+    border: 0;
+    border-radius: 25px;
+    background: #1a2b4c;
+    color: #fff;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+.auth-card button:hover { background: #00a9c4; }
+.auth-card button:disabled { opacity: 0.6; cursor: wait; }
+
+.error {
+    margin: 0 0 6px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #fdecec;
+    color: #b3261e;
+}
+.alt { margin: 18px 0 0; text-align: center; }
+.alt a { color: #1a2b4c; font-weight: 500; }

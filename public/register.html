@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create account | GeofenceIT</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="auth.css">
+</head>
+<body>
+    <section id="nav">
+        <div class="logo">
+            <img src="1.png" alt="logo">
+        </div>
+        <div class="button">
+            <a href="/about.html" class="btn1">About</a>
+            <a href="/home" class="btn2">Home</a>
+            <a href="/vehicle" class="btn3">Vehicle</a>
+            <a href="/geofence" class="btn4">Geofence</a>
+            <a href="/login.html" class="btn5">Sign In</a>
+        </div>
+    </section>
+
+    <main class="auth">
+        <form id="register-form" class="auth-card" novalidate>
+            <h1>Create your account</h1>
+            <p class="sub">Register to start creating geofences.</p>
+            <p id="form-error" class="error" role="alert" hidden></p>
+
+            <label for="email">Email address</label>
+            <input id="email" type="email" autocomplete="email" required>
+
+            <label for="username">Username</label>
+            <input id="username" type="text" autocomplete="username" required>
+            <p class="hint">3-20 characters: letters, numbers or underscores.</p>
+
+            <label for="password">Password</label>
+            <input id="password" type="password" autocomplete="new-password" data-pw required>
+            <p class="hint">At least 8 characters, with a letter and a number.</p>
+
+            <label for="confirm">Confirm password</label>
+            <input id="confirm" type="password" autocomplete="new-password" data-pw required>
+
+            <label class="show"><input id="show-password" type="checkbox"> Show passwords</label>
+
+            <button type="submit">Create account</button>
+            <p class="alt">Already registered? <a href="login.html">Sign in</a></p>
+        </form>
+    </main>
+    <script src="auth.js"></script>
+</body>
+</html>

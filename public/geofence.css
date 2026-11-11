@@ -1,0 +1,438 @@
+* { box-sizing: border-box; }
+
+/* Hiding elements that have the hidden attribute */
+[hidden] { display: none !important; }
+
+/* Setting the general appearance of the webpage */
+body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #212529;
+    background: #fff;
+}
+
+/* Setting the colour of links */
+a { color: #4a6fb0; }
+
+/* Styling the top navigation bar */
+.top {
+    background: #4a6fb0;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 clamp(16px, 6vw, 90px);
+}
+
+/* Styling the system name */
+.brand {
+    color: #fff;
+    font-size: 1.4rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+/* Arranging navigation links horizontally */
+.top nav {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+}
+
+/* Styling navigation links and buttons */
+.top nav a, .link {
+    color: rgba(255, 255, 255, .75);
+    text-decoration: none;
+    background: none;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+
+/* Changing link colour when selected or hovered over */
+.top nav a.on, .top nav a:hover, .link:hover {
+    color: #fff;
+}
+
+/* Creating the main layout of the page */
+.layout {
+    display: flex;
+    gap: 32px;
+    max-width: 1100px;
+    margin: 20px auto;
+    padding: 0 20px;
+}
+
+/* Setting the width of the user profile section */
+.profile {
+    width: 226px;
+    flex: none;
+}
+
+/* Styling the profile image */
+.avatar {
+    width: 160px;
+    height: 160px;
+    border-radius: 50%;
+    background: #e8eef8;
+    border: 1px solid #dde4ef;
+    color: #4a6fb0;
+    display: grid;
+    place-items: center;
+    font-size: 4rem;
+    font-weight: 600;
+}
+
+/* Styling the user's name */
+.profile h1 {
+    color: #4a6fb0;
+    margin: 14px 0 2px;
+    font-size: 1.8rem;
+    word-break: break-word;
+}
+
+/* Styling the profile subsection headings */
+.profile h2 {
+    margin: 28px 0 4px;
+    font-size: 1.3rem;
+}
+
+
+.muted {
+    color: #6c757d;
+    margin: 4px 0;
+}
+
+/* Allowing the main content section to use available space */
+main {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Arranging the search bar and toolbar items */
+.toolbar {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+/* Allowing the search input to expand */
+.toolbar input {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Styling all input fields, dropdowns and text areas */
+input, select, textarea {
+    padding: 9px 12px;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    font: inherit;
+    background: #fff;
+}
+
+/* Highlighting form elements when selected */
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    outline: 2px solid #4a6fb0;
+    outline-offset: 1px;
+}
+
+/* Styling the green action button */
+.btn-green {
+    border: 1px solid #6cb52d;
+    color: #4c8a14;
+    background: #fff;
+    padding: 9px 16px;
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+/* Changing the green button appearance when hovered over */
+.btn-green:hover {
+    background: #6cb52d;
+    color: #fff;
+}
+
+/* Styling the general buttons */
+.btn {
+    border: 1px solid #4a6fb0;
+    color: #4a6fb0;
+    background: #fff;
+    padding: 8px 14px;
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+}
+
+/* Changing button appearance when hovered over */
+.btn:hover {
+    background: #4a6fb0;
+    color: #fff;
+}
+
+/* Making selected buttons occupy the full available width */
+.wide {
+    width: 100%;
+    margin-top: 14px;
+}
+
+/* Setting the table to occupy the available width */
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+/* Styling table headings */
+th {
+    text-align: left;
+    color: #4a6fb0;
+    padding: 14px 12px;
+    border-top: 1px solid #dee2e6;
+    border-bottom: 2px solid #dee2e6;
+}
+
+/* Styling table data cells */
+td {
+    padding: 14px 12px;
+    border-bottom: 1px solid #dee2e6;
+}
+
+/* Aligning selected table content to the right */
+.r {
+    text-align: right;
+}
+
+/* Setting the colour of names displayed in the table */
+td.name {
+    color: #4a6fb0;
+}
+
+/* Aligning action buttons to the right */
+.act {
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* Styling the action buttons in the table */
+.act button {
+    background: none;
+    border: 0;
+    font: inherit;
+    color: #4a6fb0;
+    cursor: pointer;
+    padding: 4px 8px;
+}
+
+/* Giving delete buttons a red colour */
+.act button.del {
+    color: #b3261e;
+}
+
+/* Underlining action buttons when hovered over */
+.act button:hover {
+    text-decoration: underline;
+}
+
+/* Creating the modal background that covers the screen */
+.modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .45);
+    display: grid;
+    place-items: center;
+    z-index: 2000;
+    padding: 12px;
+}
+
+/* Styling the modal window containing the map and controls */
+.sheet {
+    background: #fff;
+    border-radius: 8px;
+    width: min(1100px, 100%);
+    height: min(720px, 94vh);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* Arranging the modal heading and close button */
+.sheet-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 20px;
+    border-bottom: 1px solid #dee2e6;
+}
+
+/* Styling the modal heading */
+.sheet-head h2 {
+    margin: 0;
+    font-size: 1.25rem;
+}
+
+/* Styling the modal close button */
+.x {
+    background: none;
+    border: 0;
+    font-size: 1.8rem;
+    line-height: 1;
+    cursor: pointer;
+    color: #6c757d;
+}
+
+/* Arranging the controls and map inside the modal */
+.sheet-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+
+/* Styling the map control panel */
+.controls {
+    width: 340px;
+    flex: none;
+    padding: 16px 20px;
+    overflow-y: auto;
+    border-right: 1px solid #dee2e6;
+}
+
+/* Displaying form labels above their input fields */
+.controls label {
+    display: block;
+    margin: 14px 0 6px;
+    font-weight: 500;
+}
+
+/* Making form fields occupy the full width of the controls panel */
+.controls input:not([type="file"]), .controls select, .controls textarea {
+    width: 100%;
+}
+
+/* Arranging related input fields in one row */
+.controls .row {
+    display: flex;
+    gap: 8px;
+}
+
+/* Allowing input fields in a row to expand */
+.controls .row input {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Adjusting the width of dropdowns in a row */
+.controls .row select {
+    width: auto;
+}
+
+/* Preventing buttons in a row from wrapping */
+.controls .row .btn {
+    white-space: nowrap;
+}
+
+/* Arranging the tabs into two equal columns */
+.tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin: 16px 0 6px;
+}
+
+/* Styling the tab buttons */
+.tabs button {
+    padding: 8px;
+    border: 1px solid #ced4da;
+    background: #fff;
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+}
+
+/* Highlighting the currently selected tab */
+.tabs button[aria-selected="true"] {
+    background: #4a6fb0;
+    border-color: #4a6fb0;
+    color: #fff;
+}
+
+/* Removing default list styling from the search results */
+#results {
+    list-style: none;
+    padding: 0;
+    margin: 10px 0 0;
+}
+
+/* Styling buttons used to display search results */
+#results button {
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    background: #fff;
+    font: inherit;
+    font-size: .9rem;
+    cursor: pointer;
+}
+
+/* Highlighting search results when hovered over */
+#results button:hover {
+    border-color: #4a6fb0;
+    background: #f4f7fb;
+}
+
+/* Styling error messages */
+.error {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: #fdecec;
+    color: #b3261e;
+}
+
+/* Allowing the map to occupy the remaining modal space */
+#map {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Adjusting the layout for smaller screens such as mobile phones */
+@media (max-width: 800px) {
+
+    /* Arranging the profile and main content vertically */
+    .layout {
+        flex-direction: column;
+    }
+
+    /* Allowing the profile section to occupy the full width */
+    .profile {
+        width: 100%;
+    }
+
+    /* Allowing toolbar items to move to the next line */
+    .toolbar {
+        flex-wrap: wrap;
+    }
+
+    /* Arranging the map controls above the map */
+    .sheet-body {
+        flex-direction: column;
+    }
+
+    /* Adjusting the controls panel for mobile screens */
+    .controls {
+        width: 100%;
+        max-height: 50%;
+        border-right: 0;
+        border-bottom: 1px solid #dee2e6;
+    }
+
+    /* Setting a minimum height for the map on mobile screens */
+    #map {
+        min-height: 280px;
+    }
+}

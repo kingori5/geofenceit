@@ -1,0 +1,4 @@
+node_modules
+.enckey
+geofenceit.db
+.env

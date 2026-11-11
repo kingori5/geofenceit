@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Home | GeofenceIT</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/auth.css">
+    <link rel="stylesheet" href="/home.css">
+</head>
+<body>
+    <section id="nav">
+        <div class="logo"><img src="/1.png" alt="logo"></div>
+        <div class="button">
+            <a href="/about.html" class="btn1">About</a>
+            <a href="/home" class="btn2">Home</a>
+            <a href="/vehicle" class="btn3">Vehicle</a>
+            <a href="/geofence" class="btn4">Geofence</a>
+            <a href="#" id="logout" class="btn5">Sign out</a>
+        </div>
+    </section>
+
+    <main class="home-page">
+        <div class="toolbar">
+            <div class="ttl">
+                <h1>Live map</h1>
+                <span id="summary" class="summary">Loading…</span>
+            </div>
+            <div class="tools">
+                <span id="updated" class="updated"></span>
+                <label class="check"><input id="show-path" type="checkbox" checked> Today's path</label>
+                <label class="check"><input id="show-cross" type="checkbox" checked> Crossings</label>
+                <button id="fit" type="button" class="ghost">Fit all</button>
+                <button id="refresh" type="button" class="ghost">Refresh</button>
+            </div>
+        </div>
+
+        <p id="page-error" class="error" role="alert" hidden></p>
+
+        <div class="layout">
+            <aside class="side">
+                <details class="sec" open>
+                    <summary>Vehicles</summary>
+                    <p id="no-vehicles" class="note" hidden>No vehicles yet. <a href="/vehicle">Add a tracker</a> to see it here.</p>
+                    <ul id="vehicle-list" class="vlist"></ul>
+                </details>
+
+                <details class="sec" open>
+                    <summary>Geofences <span id="fence-count" class="fence-count"></span></summary>
+                    <div id="fence-tools" class="fence-tools" hidden>
+                        <button id="fences-all" type="button" class="link">Select all</button>
+                        <button id="fences-none" type="button" class="link">None</button>
+                    </div>
+                    <p id="no-fences" class="note" hidden>No geofences yet. <a href="/geofence">Create one</a>.</p>
+                    <ul id="fence-list" class="flist"></ul>
+                </details>
+
+                <details class="sec" open>
+                    <summary>Geofence crossings</summary>
+                    <p id="no-events" class="note">No crossings recorded yet.</p>
+                    <ul id="event-list" class="elist"></ul>
+                </details>
+
+                <div class="legend">
+                    <span><i class="dot in"></i> Inside</span>
+                    <span><i class="dot out"></i> Outside</span>
+                    <span><i class="dot none"></i> No recent data</span>
+                    <span><i class="line"></i> Today's path</span>
+                </div>
+            </aside>
+
+            <div class="mapwrap">
+                <div id="alert-strip" class="alert-strip" role="alert" hidden>
+                    <span id="alert-text"></span>
+                    <button id="alert-go" type="button">Show on map</button>
+                </div>
+                <div id="map"></div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script src="/home.js"></script>
+</body>
+</html>

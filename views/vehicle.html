@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vehicles | GeofenceIT</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/auth.css">
+    <link rel="stylesheet" href="/vehicle.css">
+</head>
+<body>
+    <section id="nav">
+        <div class="logo"><img src="/1.png" alt="logo"></div>
+        <div class="button">
+            <a href="/about.html" class="btn1">About</a>
+            <a href="/home" class="btn2">Home</a>
+            <a href="/vehicle" class="btn3">Vehicle</a>
+            <a href="/geofence" class="btn4">Geofence</a>
+            <button id="logout" class="link" type="button">Sign out</button>
+        </div>
+    </section>
+
+    <main class="page">
+        <h1>My vehicles</h1>
+        <p class="sub">Add the GPS tracker API key for each vehicle you want to monitor.</p>
+
+        <form id="vehicle-form" class="panel" novalidate>
+            <h2>Add a vehicle</h2>
+            <p id="form-error" class="error" role="alert" hidden></p>
+            <div class="grid">
+                <div>
+                    <label for="v-name">Vehicle name</label>
+                    <input id="v-name" type="text" maxlength="40" placeholder="e.g. Delivery van" required>
+                </div>
+                <div>
+                    <label for="v-plate">Plate number</label>
+                    <input id="v-plate" type="text" maxlength="15" placeholder="e.g. KDA 123A" required>
+                </div>
+            </div>
+            <label for="v-key">GPS API key</label>
+            <input id="v-key" type="password" autocomplete="off" spellcheck="false" required>
+            <label class="show"><input id="v-show" type="checkbox"> Show API key</label>
+            <button type="submit" class="primary">Add vehicle</button>
+        </form>
+
+        <div class="panel list-panel">
+            <h2>Your trackers <span id="count" class="count"></span></h2>
+            <p id="empty" class="sub" hidden></p>
+            <ul id="vehicles" class="vehicles"></ul>
+        </div>
+    </main>
+    <script src="/vehicle.js"></script>
+</body>
+</html>

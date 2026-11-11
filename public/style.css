@@ -1,0 +1,216 @@
+#nav {
+  display: flex;
+  flex-direction: row;
+  padding: 10px 20px;
+  flex-wrap: wrap;
+}
+
+.logo img {
+  height: 80px;      
+  display: block;
+}
+
+#nav {
+    position: fixed;
+    top: 0;
+    left: 50px;
+    width: 90%;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 30px;
+    background-color: white;
+    border-radius: 25px;
+}
+
+.logo img {
+    height: 60px;
+}
+
+.button {
+    display: flex;
+    align-items: center;
+    gap: 40px;
+    flex: 1;
+    margin-left: 60px;
+    font-size: 18px;
+}
+
+.button a {
+    position: relative;
+    text-decoration: none;
+    color: #1a2b4c;         
+    font-weight: 500;
+    padding: 8px 4px;
+}
+
+.button a:hover {
+    color: #00a9c4;
+}
+
+.button .btn5 {
+    margin-left: auto;
+    background-color: #1a2b4c;
+    color: white;
+    padding: 10px 24px;
+    border-radius: 25px;
+}
+
+
+.button .btn5:hover {
+    background-color: #00a9c4;
+    color: white;
+    transform: translateY(-2px);
+}
+
+body {
+    margin: 0;
+    background-color: #f4f7fb;
+
+}
+
+.motto {
+    top: 0;
+    display: flex;                 
+    align-items: center;          
+    justify-content: center;       
+    text-align: center; 
+    font-family: "Google Sans", sans-serif;
+    font-size: 3rem;
+    margin-bottom: 50px;
+    text-align: center;
+    background-image: url("back2.jpeg");
+    background-size: cover;        
+    background-position: center;   
+    background-repeat: no-repeat;
+    color: white;                 
+    height: 100vh;
+}
+
+.intro {
+        font-size: 2rem;
+        font-weight: bold;
+        justify-self: center;
+    }
+
+.demo {
+    display: flex;
+    flex-wrap: wrap;
+    flex-direction: row;
+    gap: 20px;
+    padding: 0 40px;
+    .demo1, .demo2{
+        flex: 1 1 300px; 
+        width: 100px; 
+    }
+    .demo1 img, .demo2 img {
+        width: 100%; 
+        border: 1px solid black;
+        border-radius: 10px;
+    }
+    p {
+       font-size: 1.3rem;
+       font-weight: bold;
+       justify-self: center;
+    }
+}
+
+.state {
+        font-size: 2rem;
+        font-weight: bold;
+        justify-self: center;
+    }
+
+.focus{
+    display: flex;
+    flex-wrap: wrap;
+    flex-direction: row;
+    gap: 20px;
+    padding: 0 40px; 
+}
+
+
+
+.focus1, .focus2, .focus3 {
+    flex: 1 1 250px; 
+    border: 1px solid black;
+    border-radius: 10px;
+    width: 40%;
+    padding: 5px 5px;
+    background-color:azure;
+    p{
+        padding: 10px;
+    }
+    h3{
+        padding-left: 20px;
+    }
+}
+
+.focus1:hover, .focus2:hover, .focus3:hover{
+    background-color:ghostwhite;
+    transform: translateY(-2px);
+    
+}
+
+.hack h3{
+    text-align: center;
+    font-weight: bold;
+    font-size: 2rem;
+}
+
+.hack {
+    margin-top: 60px;
+}
+
+.list{
+    display: flex;
+    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.one, .two, .three{
+    margin-left: 300px;
+    margin-right: 300px;
+    border: 2px solid black;
+    padding: 20px 20px;
+    border-radius: 20px;
+    background-color:lightblue;
+    width: 60%;
+    font-size: 1.25rem;
+}
+
+.one:hover, .two:hover, .three:hover{
+    background-color: cyan;
+    transform:translateY(-2px);
+}
+
+.i {
+    font-size: 2rem;
+    margin-right: 10px;
+}
+
+footer {
+    background-color:#14141a;
+    color: #b8b8c4;
+    padding: 10px;
+    text-align: center;
+    margin-top: 50px;
+}
+
+.social-icons {
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+}
+
+.social-icons a {
+    display:flex;
+    align-items: center;
+    color:darkgreen;
+    text-decoration: none;
+    font-size: 24px;
+    width: 42px;
+    height: 42px;
+}
