@@ -1,12 +1,5 @@
-#nav {
-  display: flex;
-  flex-direction: row;
-  padding: 10px 20px;
-  flex-wrap: wrap;
-}
-
 .logo img {
-  height: 80px;      
+  height: 60px;      
   display: block;
 }
 
@@ -17,15 +10,12 @@
     width: 90%;
     z-index: 1000;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     padding: 10px 30px;
     background-color: white;
     border-radius: 25px;
-}
-
-.logo img {
-    height: 60px;
 }
 
 .button {
@@ -80,11 +70,11 @@ body {
     font-size: 3rem;
     margin-bottom: 50px;
     text-align: center;
-    background-image: url("back2.jpeg");
-    background-size: cover;        
-    background-position: center;   
+    background-image: url("background.jpeg");
+    background-size: cover;          
     background-repeat: no-repeat;
-    color: white;                 
+    color: #FFFFFF;
+    text-shadow: 2px 3px 6px #0B1F3A;                 
     height: 100vh;
 }
 
@@ -102,12 +92,13 @@ body {
     padding: 0 40px;
     .demo1, .demo2{
         flex: 1 1 300px; 
-        width: 100px; 
     }
     .demo1 img, .demo2 img {
         width: 100%; 
+        height: auto;
         border: 1px solid black;
         border-radius: 10px;
+        box-sizing: border-box;
     }
     p {
        font-size: 1.3rem;
@@ -184,11 +175,6 @@ body {
 .one:hover, .two:hover, .three:hover{
     background-color: cyan;
     transform:translateY(-2px);
-}
-
-.i {
-    font-size: 2rem;
-    margin-right: 10px;
 }
 
 footer {

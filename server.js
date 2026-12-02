@@ -1,94 +1,111 @@
-const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
+const pgSession = require('connect-pg-simple')(session);
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const bcrypt = require('bcryptjs');
-const Database = require('better-sqlite3');
+const { Pool, types } = require('pg');
+
+types.setTypeParser(20, (v) => parseInt(v, 10)); // BIGINT -> number (ids, counts)
 
 const isProd = process.env.NODE_ENV === 'production';
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-if (!process.env.SESSION_SECRET) {
-  console.warn('SESSION_SECRET not set: using a temporary one. Sessions reset on restart.');
+
+// ---------- Required secrets ----------
+// On Render the disk is wiped on every redeploy, so these MUST be environment variables.
+if (!process.env.DATABASE_URL) {
+  console.error('DATABASE_URL is not set. Paste your Neon connection string into the environment.');
+  process.exit(1);
 }
+if (isProd && (!process.env.ENC_KEY || !process.env.SESSION_SECRET)) {
+  console.error('Set ENC_KEY and SESSION_SECRET in your Render environment (they must stay the same across deploys).');
+  process.exit(1);
+}
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const ENC_KEY = crypto.createHash('sha256').update(process.env.ENC_KEY || 'dev-only-enc-key').digest();
+if (!isProd) console.warn('Dev mode: using fallback ENC_KEY / SESSION_SECRET.');
 
-// ---------- Database ----------
-const db = new Database(path.join(__dirname, 'geofenceit.db'));
-db.exec(`
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    password_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-  CREATE TABLE IF NOT EXISTS geofences (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    type TEXT NOT NULL,
-    data TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-`);
+// ---------- Database (Neon Postgres) ----------
+const local = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL);
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: local ? false : { rejectUnauthorized: false },
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 15000, // Neon may need a few seconds to wake from idle
+});
+pool.on('error', (e) => console.error('Postgres pool error:', e.message)); // don't crash on dropped idle connections
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS vehicles (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    plate TEXT NOT NULL COLLATE NOCASE,
-    api_key_enc TEXT NOT NULL,
-    key_hint TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (user_id, plate)
-  );
-`);
+const q = (text, params) => pool.query(text, params);
+const UNIQUE_VIOLATION = '23505';
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS positions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    vehicle_id INTEGER NOT NULL,
-    lat REAL NOT NULL,
-    lng REAL NOT NULL,
-    speed REAL,
-    recorded_at TEXT NOT NULL,
-    UNIQUE (vehicle_id, recorded_at)
-  );
-  CREATE INDEX IF NOT EXISTS idx_positions_vehicle_time ON positions (vehicle_id, recorded_at);
+async function initSchema() {
+  await q(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      username TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS users_email_ci ON users (LOWER(email));
+    CREATE UNIQUE INDEX IF NOT EXISTS users_username_ci ON users (LOWER(username));
 
-  CREATE TABLE IF NOT EXISTS fence_state (
-    vehicle_id INTEGER NOT NULL,
-    geofence_id INTEGER NOT NULL,
-    inside INTEGER NOT NULL,
-    PRIMARY KEY (vehicle_id, geofence_id)
-  );
+    CREATE TABLE IF NOT EXISTS geofences (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      data JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_geofences_user ON geofences (user_id);
 
-  CREATE TABLE IF NOT EXISTS fence_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    vehicle_id INTEGER NOT NULL,
-    geofence_id INTEGER NOT NULL,
-    geofence_name TEXT NOT NULL,
-    event TEXT NOT NULL,
-    lat REAL NOT NULL,
-    lng REAL NOT NULL,
-    occurred_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_events_vehicle_time ON fence_events (vehicle_id, occurred_at);
-`);
+    CREATE TABLE IF NOT EXISTS vehicles (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      plate TEXT NOT NULL,
+      api_key_enc TEXT NOT NULL,
+      key_hint TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (user_id, plate)
+    );
+
+    CREATE TABLE IF NOT EXISTS positions (
+      id BIGSERIAL PRIMARY KEY,
+      vehicle_id INTEGER NOT NULL,
+      lat DOUBLE PRECISION NOT NULL,
+      lng DOUBLE PRECISION NOT NULL,
+      speed DOUBLE PRECISION,
+      recorded_at TEXT NOT NULL,
+      UNIQUE (vehicle_id, recorded_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_positions_vehicle_time ON positions (vehicle_id, recorded_at);
+
+    CREATE TABLE IF NOT EXISTS fence_state (
+      vehicle_id INTEGER NOT NULL,
+      geofence_id INTEGER NOT NULL,
+      inside INTEGER NOT NULL,
+      PRIMARY KEY (vehicle_id, geofence_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS fence_events (
+      id BIGSERIAL PRIMARY KEY,
+      vehicle_id INTEGER NOT NULL,
+      geofence_id INTEGER NOT NULL,
+      geofence_name TEXT NOT NULL,
+      event TEXT NOT NULL,
+      lat DOUBLE PRECISION NOT NULL,
+      lng DOUBLE PRECISION NOT NULL,
+      occurred_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_events_vehicle_time ON fence_events (vehicle_id, occurred_at);
+  `);
+}
 
 // ---------- API key encryption (AES-256-GCM) ----------
-let ENC_KEY;
-if (process.env.ENC_KEY) {
-  ENC_KEY = crypto.createHash('sha256').update(process.env.ENC_KEY).digest();
-} else {
-  const keyFile = path.join(__dirname, '.enckey');
-  if (!fs.existsSync(keyFile)) fs.writeFileSync(keyFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
-  ENC_KEY = Buffer.from(fs.readFileSync(keyFile, 'utf8').trim(), 'hex');
-  console.warn('ENC_KEY not set: using .enckey file. Set ENC_KEY on your host so keys survive redeploys.');
-}
 function encrypt(text) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', ENC_KEY, iv);
@@ -105,6 +122,10 @@ function decrypt(payload) {
 // ---------- App setup ----------
 const app = express();
 if (isProd) app.set('trust proxy', 1);
+
+// Pinger endpoint: point UptimeRobot / cron-job.org here. It never touches the database,
+// so pinging it keeps Render awake without waking Neon.
+app.get('/healthz', (req, res) => res.set('Cache-Control', 'no-store').type('text/plain').send('ok'));
 
 app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' }, // OpenStreetMap tiles need a referrer
@@ -124,7 +145,9 @@ app.use(helmet({
 app.use('/api/geofences', express.json({ limit: '5mb' })); // boundaries / GeoJSON can be large
 app.use(express.json({ limit: '10kb' }));
 
+// Sessions live in Neon, so redeploys and restarts no longer sign everyone out
 app.use(session({
+  store: new pgSession({ pool, tableName: 'session', createTableIfMissing: true }),
   name: 'geofenceit.sid',
   secret: SESSION_SECRET,
   resave: false,
@@ -152,6 +175,9 @@ const locationLimiter = rateLimit({
   message: { error: 'Too many requests. Wait a minute and try again.' },
 });
 
+// Lets async handlers throw without crashing or hanging the request
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
 function requireApi(req, res, next) {
   if (!req.session.userId) return res.status(401).json({ error: 'Not signed in.' });
   next();
@@ -172,12 +198,15 @@ function startSession(req, res, userId, status = 200) {
   req.session.regenerate((err) => {
     if (err) return res.status(500).json({ error: 'Something went wrong. Try again.' });
     req.session.userId = userId;
-    res.status(status).json({ ok: true });
+    req.session.save((err2) => {
+      if (err2) return res.status(500).json({ error: 'Something went wrong. Try again.' });
+      res.status(status).json({ ok: true });
+    });
   });
 }
 
 // ---------- Auth routes ----------
-app.post('/api/register', authLimiter, async (req, res) => {
+app.post('/api/register', authLimiter, wrap(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const username = String(req.body.username || '').trim();
   const password = req.body.password;
@@ -189,29 +218,26 @@ app.post('/api/register', authLimiter, async (req, res) => {
 
   try {
     const hash = await bcrypt.hash(password, 12);
-    const info = db.prepare('INSERT INTO users (email, username, password_hash) VALUES (?, ?, ?)')
-      .run(email, username, hash);
-    startSession(req, res, info.lastInsertRowid, 201);
+    const r = await q('INSERT INTO users (email, username, password_hash) VALUES ($1, $2, $3) RETURNING id', [email, username, hash]);
+    startSession(req, res, r.rows[0].id, 201);
   } catch (e) {
-    if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-      return res.status(409).json({ error: 'That email or username is already registered.' });
-    }
+    if (e.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'That email or username is already registered.' });
     console.error(e);
     res.status(500).json({ error: 'Something went wrong. Try again.' });
   }
-});
+}));
 
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 
-app.post('/api/login', authLimiter, async (req, res) => {
+app.post('/api/login', authLimiter, wrap(async (req, res) => {
   const identifier = String(req.body.identifier || '').trim();
   const password = String(req.body.password || '');
-  const user = db.prepare('SELECT id, password_hash FROM users WHERE email = ? OR username = ?')
-    .get(identifier, identifier);
+  const r = await q('SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1) LIMIT 1', [identifier]);
+  const user = r.rows[0];
   const ok = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
   if (!user || !ok) return res.status(401).json({ error: 'Incorrect email, username or password.' });
   startSession(req, res, user.id);
-});
+}));
 
 app.post('/api/logout', (req, res) => {
   req.session.destroy(() => {
@@ -220,11 +246,11 @@ app.post('/api/logout', (req, res) => {
   });
 });
 
-app.get('/api/me', requireApi, (req, res) => {
-  const user = db.prepare('SELECT username, email FROM users WHERE id = ?').get(req.session.userId);
-  if (!user) return res.status(401).json({ error: 'Not signed in.' });
-  res.set('Cache-Control', 'no-store').json(user);
-});
+app.get('/api/me', requireApi, wrap(async (req, res) => {
+  const r = await q('SELECT username, email FROM users WHERE id = $1', [req.session.userId]);
+  if (!r.rows[0]) return res.status(401).json({ error: 'Not signed in.' });
+  res.set('Cache-Control', 'no-store').json(r.rows[0]);
+}));
 
 // ---------- Geofences ----------
 const TYPES = ['circle', 'polygon', 'boundary', 'geojson'];
@@ -239,45 +265,46 @@ function validShape(type, d) {
   return (d.type === 'Polygon' || d.type === 'MultiPolygon') && Array.isArray(d.coordinates);
 }
 
-app.get('/api/geofences', requireApi, (req, res) => {
-  const rows = db.prepare('SELECT id, name, type, data, created_at FROM geofences WHERE user_id = ? ORDER BY id DESC')
-    .all(req.session.userId);
-  res.set('Cache-Control', 'no-store').json(rows.map((r) => ({ ...r, data: JSON.parse(r.data) })));
-});
+app.get('/api/geofences', requireApi, wrap(async (req, res) => {
+  const r = await q('SELECT id, name, type, data, created_at FROM geofences WHERE user_id = $1 ORDER BY id DESC', [req.session.userId]);
+  res.set('Cache-Control', 'no-store').json(r.rows); // JSONB comes back already parsed
+}));
 
-app.post('/api/geofences', requireApi, (req, res) => {
+app.post('/api/geofences', requireApi, wrap(async (req, res) => {
   const name = String(req.body.name || '').trim();
   const { type, data } = req.body;
   if (!name || name.length > 60) return res.status(400).json({ error: 'Name must be 1-60 characters.' });
   if (!TYPES.includes(type) || !validShape(type, data)) return res.status(400).json({ error: 'That geofence shape is not valid.' });
-  const info = db.prepare('INSERT INTO geofences (user_id, name, type, data) VALUES (?, ?, ?, ?)')
-    .run(req.session.userId, name, type, JSON.stringify(data));
+  const r = await q('INSERT INTO geofences (user_id, name, type, data) VALUES ($1, $2, $3, $4::jsonb) RETURNING id',
+    [req.session.userId, name, type, JSON.stringify(data)]);
   fenceCache.delete(req.session.userId);
-  res.status(201).json({ id: info.lastInsertRowid });
-});
+  res.status(201).json({ id: r.rows[0].id });
+}));
 
-app.delete('/api/geofences/:id', requireApi, (req, res) => {
-  const info = db.prepare('DELETE FROM geofences WHERE id = ? AND user_id = ?').run(req.params.id, req.session.userId);
-  if (!info.changes) return res.status(404).json({ error: 'Geofence not found.' });
-  db.prepare('DELETE FROM fence_state WHERE geofence_id = ?').run(req.params.id);
+app.delete('/api/geofences/:id', requireApi, wrap(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(404).json({ error: 'Geofence not found.' });
+  const r = await q('DELETE FROM geofences WHERE id = $1 AND user_id = $2', [id, req.session.userId]);
+  if (!r.rowCount) return res.status(404).json({ error: 'Geofence not found.' });
+  await q('DELETE FROM fence_state WHERE geofence_id = $1', [id]);
   fenceCache.delete(req.session.userId);
   res.json({ ok: true });
-});
+}));
 
 // Boundary search (OpenStreetMap / Nominatim), filtered by Kenya admin level
 const LEVELS = { country: ['2'], county: ['4'], subcounty: ['6', '7'], ward: ['8'] };
 
 app.get('/api/boundaries', requireApi, searchLimiter, async (req, res) => {
-  const q = String(req.query.q || '').trim().slice(0, 80);
+  const qtext = String(req.query.q || '').trim().slice(0, 80);
   const levels = LEVELS[req.query.level];
-  if (!q || !levels) return res.status(400).json({ error: 'Enter a name and choose a level.' });
+  if (!qtext || !levels) return res.status(400).json({ error: 'Enter a name and choose a level.' });
 
   const url = 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({
-    q, countrycodes: 'ke', format: 'jsonv2', polygon_geojson: '1', polygon_threshold: '0.0005',
+    q: qtext, countrycodes: 'ke', format: 'jsonv2', polygon_geojson: '1', polygon_threshold: '0.0005',
     extratags: '1', limit: '20', 'accept-language': 'en',
   });
   try {
-    // Nominatim requires an identifying User-Agent: put your email in the brackets
+    // Nominatim requires an identifying User-Agent
     const r = await fetch(url, { headers: { 'User-Agent': 'GeofenceIT/1.0 (elizachiru14@gmail.com)' } });
     if (!r.ok) throw new Error('Search service error');
     const results = (await r.json())
@@ -296,13 +323,12 @@ const TRACKER_BASE = process.env.TRACKER_BASE || 'https://server-0bug.onrender.c
 const TRACKER_URL = TRACKER_BASE + '/api/location';
 const PLATE_RE = /^[A-Za-z0-9 \-]{2,15}$/;
 
-app.get('/api/vehicles', requireApi, (req, res) => {
-  const rows = db.prepare('SELECT id, name, plate, key_hint, created_at FROM vehicles WHERE user_id = ? ORDER BY id DESC')
-    .all(req.session.userId);
-  res.set('Cache-Control', 'no-store').json(rows);
-});
+app.get('/api/vehicles', requireApi, wrap(async (req, res) => {
+  const r = await q('SELECT id, name, plate, key_hint, created_at FROM vehicles WHERE user_id = $1 ORDER BY id DESC', [req.session.userId]);
+  res.set('Cache-Control', 'no-store').json(r.rows);
+}));
 
-app.post('/api/vehicles', requireApi, (req, res) => {
+app.post('/api/vehicles', requireApi, wrap(async (req, res) => {
   const name = String(req.body.name || '').trim();
   const plate = String(req.body.plate || '').trim().toUpperCase();
   const apiKey = String(req.body.apiKey || '').trim();
@@ -312,31 +338,31 @@ app.post('/api/vehicles', requireApi, (req, res) => {
   if (apiKey.length < 8 || apiKey.length > 200 || /\s/.test(apiKey)) return res.status(400).json({ error: 'Enter a valid API key (no spaces).' });
 
   try {
-    const info = db.prepare('INSERT INTO vehicles (user_id, name, plate, api_key_enc, key_hint) VALUES (?, ?, ?, ?, ?)')
-      .run(req.session.userId, name, plate, encrypt(apiKey), apiKey.slice(-4));
-    res.status(201).json({ id: info.lastInsertRowid });
+    const r = await q('INSERT INTO vehicles (user_id, name, plate, api_key_enc, key_hint) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [req.session.userId, name, plate, encrypt(apiKey), apiKey.slice(-4)]);
+    res.status(201).json({ id: r.rows[0].id });
   } catch (e) {
-    if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') return res.status(409).json({ error: 'You already added a vehicle with that plate number.' });
+    if (e.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'You already added a vehicle with that plate number.' });
     console.error(e);
     res.status(500).json({ error: 'Something went wrong. Try again.' });
   }
-});
+}));
 
-app.delete('/api/vehicles/:id', requireApi, (req, res) => {
-  const info = db.prepare('DELETE FROM vehicles WHERE id = ? AND user_id = ?').run(req.params.id, req.session.userId);
-  if (!info.changes) return res.status(404).json({ error: 'Vehicle not found.' });
-  const vid = Number(req.params.id);
-  db.prepare('DELETE FROM positions WHERE vehicle_id = ?').run(vid);
-  db.prepare('DELETE FROM fence_state WHERE vehicle_id = ?').run(vid);
-  db.prepare('DELETE FROM fence_events WHERE vehicle_id = ?').run(vid);
+app.delete('/api/vehicles/:id', requireApi, wrap(async (req, res) => {
+  const vid = parseInt(req.params.id, 10);
+  if (!Number.isInteger(vid)) return res.status(404).json({ error: 'Vehicle not found.' });
+  const r = await q('DELETE FROM vehicles WHERE id = $1 AND user_id = $2', [vid, req.session.userId]);
+  if (!r.rowCount) return res.status(404).json({ error: 'Vehicle not found.' });
+  await q('DELETE FROM positions WHERE vehicle_id = $1', [vid]);
+  await q('DELETE FROM fence_state WHERE vehicle_id = $1', [vid]);
+  await q('DELETE FROM fence_events WHERE vehicle_id = $1', [vid]);
   seen.delete(vid); lastStored.delete(vid);
   res.json({ ok: true });
-});
+}));
 
 // Latest position for ALL of the user's vehicles in one request (used by the Home map)
-app.get('/api/vehicles/locations', requireApi, locationLimiter, async (req, res) => {
-  const rows = db.prepare('SELECT id, name, plate, api_key_enc FROM vehicles WHERE user_id = ? ORDER BY id DESC')
-    .all(req.session.userId);
+app.get('/api/vehicles/locations', requireApi, locationLimiter, wrap(async (req, res) => {
+  const rows = (await q('SELECT id, name, plate, api_key_enc FROM vehicles WHERE user_id = $1 ORDER BY id DESC', [req.session.userId])).rows;
   const out = await Promise.all(rows.map(async (v) => {
     const base = { id: v.id, name: v.name, plate: v.plate };
     try {
@@ -354,12 +380,15 @@ app.get('/api/vehicles/locations', requireApi, locationLimiter, async (req, res)
     }
   }));
   res.set('Cache-Control', 'no-store').json(out);
-});
+}));
 
 // Fetch the live location for one vehicle using its stored API key
-app.get('/api/vehicles/:id/location', requireApi, locationLimiter, async (req, res) => {
-  const v = db.prepare('SELECT api_key_enc FROM vehicles WHERE id = ? AND user_id = ?')
-    .get(req.params.id, req.session.userId);
+app.get('/api/vehicles/:id/location', requireApi, locationLimiter, wrap(async (req, res) => {
+  const vid = parseInt(req.params.id, 10);
+  const vr = Number.isInteger(vid)
+    ? await q('SELECT api_key_enc FROM vehicles WHERE id = $1 AND user_id = $2', [vid, req.session.userId])
+    : { rows: [] };
+  const v = vr.rows[0];
   if (!v) return res.status(404).json({ error: 'Vehicle not found.' });
   try {
     const r = await fetch(TRACKER_URL, {
@@ -375,7 +404,7 @@ app.get('/api/vehicles/:id/location', requireApi, locationLimiter, async (req, r
     console.error(e.message);
     res.status(502).json({ error: 'Could not reach the tracker server. Try again shortly.' });
   }
-});
+}));
 
 // ---------- Geometry (same maths as the Home page) ----------
 function haversine(lat1, lng1, lat2, lng2) {
@@ -405,14 +434,13 @@ function insideFence(g, lat, lng) {
   return false;
 }
 
-// Parsed geofences per user (cleared whenever that user adds or deletes one)
+// Geofences per user, cached in memory (cleared whenever that user adds or deletes one)
 const fenceCache = new Map();
-function getFences(userId) {
+async function getFences(userId) {
   let list = fenceCache.get(userId);
   if (!list) {
-    list = db.prepare('SELECT id, name, type, data FROM geofences WHERE user_id = ?').all(userId)
-      .map((r) => { try { return { id: r.id, name: r.name, type: r.type, data: JSON.parse(r.data) }; } catch (e) { return null; } })
-      .filter(Boolean);
+    const r = await q('SELECT id, name, type, data FROM geofences WHERE user_id = $1', [userId]);
+    list = r.rows;
     fenceCache.set(userId, list);
   }
   return list;
@@ -429,29 +457,27 @@ const MAX_TRACE_POINTS = 5000;
 const seen = new Map();       // vehicleId -> newest tracker timestamp already processed
 const lastStored = new Map(); // vehicleId -> { lat, lng, t } of the newest stored position
 
-const insertPos = db.prepare('INSERT OR IGNORE INTO positions (vehicle_id, lat, lng, speed, recorded_at) VALUES (?, ?, ?, ?, ?)');
-const getState = db.prepare('SELECT inside FROM fence_state WHERE vehicle_id = ? AND geofence_id = ?');
-const setState = db.prepare(`INSERT INTO fence_state (vehicle_id, geofence_id, inside) VALUES (?, ?, ?)
-  ON CONFLICT(vehicle_id, geofence_id) DO UPDATE SET inside = excluded.inside`);
-const addEvent = db.prepare(`INSERT INTO fence_events (vehicle_id, geofence_id, geofence_name, event, lat, lng, occurred_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?)`);
-
-function lastStoredFor(vehicleId) {
+async function lastStoredFor(vehicleId) {
   let s = lastStored.get(vehicleId);
   if (s === undefined) {
-    const r = db.prepare('SELECT lat, lng, recorded_at FROM positions WHERE vehicle_id = ? ORDER BY recorded_at DESC LIMIT 1').get(vehicleId);
-    s = r ? { lat: r.lat, lng: r.lng, t: r.recorded_at } : null;
+    const r = await q('SELECT lat, lng, recorded_at FROM positions WHERE vehicle_id = $1 ORDER BY recorded_at DESC LIMIT 1', [vehicleId]);
+    const row = r.rows[0];
+    s = row ? { lat: row.lat, lng: row.lng, t: row.recorded_at } : null;
     lastStored.set(vehicleId, s);
   }
   return s;
 }
-const lastSeenTime = (vehicleId) => seen.get(vehicleId) || (lastStoredFor(vehicleId) ? lastStoredFor(vehicleId).t : '');
+async function lastSeenTime(vehicleId) {
+  const s = seen.get(vehicleId);
+  if (s) return s;
+  const l = await lastStoredFor(vehicleId);
+  return l ? l.t : '';
+}
 
-function shouldStore(vehicleId, p) {
-  const s = lastStoredFor(vehicleId);
-  if (!s) return true;
-  if (Date.parse(p.time) - Date.parse(s.t) >= MAX_QUIET_MS) return true;
-  return haversine(s.lat, s.lng, p.lat, p.lng) >= MIN_MOVE_M;
+function shouldStore(last, p) {
+  if (!last) return true;
+  if (Date.parse(p.time) - Date.parse(last.t) >= MAX_QUIET_MS) return true;
+  return haversine(last.lat, last.lng, p.lat, p.lng) >= MIN_MOVE_M;
 }
 
 function cleanPoint(p) {
@@ -463,28 +489,71 @@ function cleanPoint(p) {
   return { lat: p.lat, lng: p.lng, speed: typeof p.speed === 'number' ? p.speed : null, time: new Date(t).toISOString() };
 }
 
-// Store points in time order and record every time a vehicle crosses a geofence
-const ingest = db.transaction((v, points) => {
-  const fences = getFences(v.user_id);
-  for (const p of points) {
-    let crossed = false;
-    for (const g of fences) {
-      const nowIn = insideFence(g, p.lat, p.lng) ? 1 : 0;
-      const row = getState.get(v.id, g.id);
-      if (!row) { setState.run(v.id, g.id, nowIn); continue; } // first sighting: remember it, no event
-      if (row.inside !== nowIn) {
-        setState.run(v.id, g.id, nowIn);
-        addEvent.run(v.id, g.id, g.name, nowIn ? 'enter' : 'exit', p.lat, p.lng, p.time);
-        crossed = true;
+// Work out crossings in memory, then write everything to Neon in a few batched queries
+async function ingest(v, points) {
+  const fences = await getFences(v.user_id);
+  let last = await lastStoredFor(v.id);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const st = await client.query('SELECT geofence_id, inside FROM fence_state WHERE vehicle_id = $1', [v.id]);
+    const state = new Map(st.rows.map((r) => [r.geofence_id, r.inside]));
+    const changes = new Map(); // geofence_id -> inside
+    const events = [];
+    const toStore = [];
+
+    for (const p of points) {
+      let crossed = false;
+      for (const g of fences) {
+        const nowIn = insideFence(g, p.lat, p.lng) ? 1 : 0;
+        if (!state.has(g.id)) { state.set(g.id, nowIn); changes.set(g.id, nowIn); continue; } // first sighting: remember, no event
+        if (state.get(g.id) !== nowIn) {
+          state.set(g.id, nowIn);
+          changes.set(g.id, nowIn);
+          events.push({ gid: g.id, gname: g.name, event: nowIn ? 'enter' : 'exit', lat: p.lat, lng: p.lng, t: p.time });
+          crossed = true;
+        }
+      }
+      if (crossed || shouldStore(last, p)) {
+        toStore.push(p);
+        last = { lat: p.lat, lng: p.lng, t: p.time };
       }
     }
-    if (crossed || shouldStore(v.id, p)) {
-      insertPos.run(v.id, p.lat, p.lng, p.speed, p.time);
-      lastStored.set(v.id, { lat: p.lat, lng: p.lng, t: p.time });
+
+    if (changes.size) {
+      await client.query(
+        `INSERT INTO fence_state (vehicle_id, geofence_id, inside)
+         SELECT $1, g, i FROM unnest($2::int[], $3::int[]) AS t(g, i)
+         ON CONFLICT (vehicle_id, geofence_id) DO UPDATE SET inside = EXCLUDED.inside`,
+        [v.id, [...changes.keys()], [...changes.values()]]);
     }
-    seen.set(v.id, p.time);
+    if (events.length) {
+      await client.query(
+        `INSERT INTO fence_events (vehicle_id, geofence_id, geofence_name, event, lat, lng, occurred_at)
+         SELECT $1, a, b, c, d, e, f FROM unnest($2::int[], $3::text[], $4::text[], $5::float8[], $6::float8[], $7::text[]) AS t(a, b, c, d, e, f)`,
+        [v.id, events.map((e) => e.gid), events.map((e) => e.gname), events.map((e) => e.event),
+          events.map((e) => e.lat), events.map((e) => e.lng), events.map((e) => e.t)]);
+    }
+    if (toStore.length) {
+      await client.query(
+        `INSERT INTO positions (vehicle_id, lat, lng, speed, recorded_at)
+         SELECT $1, a, b, c, d FROM unnest($2::float8[], $3::float8[], $4::float8[], $5::text[]) AS t(a, b, c, d)
+         ON CONFLICT (vehicle_id, recorded_at) DO NOTHING`,
+        [v.id, toStore.map((p) => p.lat), toStore.map((p) => p.lng), toStore.map((p) => p.speed), toStore.map((p) => p.time)]);
+    }
+    await client.query('COMMIT');
+
+    // Only update the in-memory markers once the data is safely committed
+    if (last) lastStored.set(v.id, last);
+    if (points.length) seen.set(v.id, points[points.length - 1].time);
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
   }
-});
+}
 
 async function trackerGet(pathname, key) {
   const r = await fetch(TRACKER_BASE + pathname, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(20000) });
@@ -497,7 +566,7 @@ async function trackVehicle(v) {
   const loc = await trackerGet('/api/location', key);
   const latest = cleanPoint(loc && loc.latest);
   if (!latest) return;
-  const since = lastSeenTime(v.id);
+  const since = await lastSeenTime(v.id);
   if (latest.time <= since) return; // nothing new
 
   let points = [latest];
@@ -512,7 +581,7 @@ async function trackVehicle(v) {
     } catch (e) { console.error('history backfill failed:', e.message); }
   }
   points.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
-  ingest(v, points);
+  await ingest(v, points);
 }
 
 let polling = false;
@@ -520,25 +589,30 @@ async function pollOnce() {
   if (polling) return;
   polling = true;
   try {
-    const rows = db.prepare('SELECT id, user_id, api_key_enc FROM vehicles').all();
+    const rows = (await q('SELECT id, user_id, api_key_enc FROM vehicles')).rows;
     await Promise.all(rows.map((v) => trackVehicle(v).catch((e) => console.error('vehicle ' + v.id + ':', e.message))));
+  } catch (e) {
+    console.error('poll failed:', e.message);
   } finally { polling = false; }
 }
 
-function prune() {
-  const cutoff = new Date(Date.now() - RETENTION_DAYS * 86400000).toISOString();
-  db.prepare('DELETE FROM positions WHERE recorded_at < ?').run(cutoff);
+async function prune() {
+  try {
+    const cutoff = new Date(Date.now() - RETENTION_DAYS * 86400000).toISOString();
+    await q('DELETE FROM positions WHERE recorded_at < $1', [cutoff]);
+  } catch (e) { console.error('prune failed:', e.message); }
 }
 
 // Positions recorded since a given time, for drawing today's path
-app.get('/api/trace', requireApi, (req, res) => {
+app.get('/api/trace', requireApi, wrap(async (req, res) => {
   const t = Date.parse(String(req.query.since || ''));
   const since = new Date(Number.isFinite(t) ? t : Date.now() - 86400000).toISOString();
-  const vehicles = db.prepare('SELECT id FROM vehicles WHERE user_id = ?').all(req.session.userId);
-  const q = db.prepare('SELECT lat, lng, recorded_at FROM positions WHERE vehicle_id = ? AND recorded_at >= ? ORDER BY recorded_at LIMIT 50000');
+  const vehicles = (await q('SELECT id FROM vehicles WHERE user_id = $1', [req.session.userId])).rows;
   const out = {};
   for (const v of vehicles) {
-    let rows = q.all(v.id, since);
+    let rows = (await q(
+      'SELECT lat, lng, recorded_at FROM positions WHERE vehicle_id = $1 AND recorded_at >= $2 ORDER BY recorded_at LIMIT 50000',
+      [v.id, since])).rows;
     if (rows.length > MAX_TRACE_POINTS) {
       const step = Math.ceil(rows.length / MAX_TRACE_POINTS);
       rows = rows.filter((_, i) => i % step === 0 || i === rows.length - 1);
@@ -546,19 +620,19 @@ app.get('/api/trace', requireApi, (req, res) => {
     out[v.id] = rows.map((r) => [r.lat, r.lng, r.recorded_at]);
   }
   res.set('Cache-Control', 'no-store').json(out);
-});
+}));
 
 // Geofence enter/exit log (newest first)
-app.get('/api/events', requireApi, (req, res) => {
+app.get('/api/events', requireApi, wrap(async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 500);
-  const rows = db.prepare(`
+  const r = await q(`
     SELECT e.id, e.vehicle_id, v.name AS vehicle_name, v.plate, e.geofence_id, e.geofence_name,
            e.event, e.lat, e.lng, e.occurred_at
     FROM fence_events e JOIN vehicles v ON v.id = e.vehicle_id
-    WHERE v.user_id = ?
-    ORDER BY e.occurred_at DESC, e.id DESC LIMIT ?`).all(req.session.userId, limit);
-  res.set('Cache-Control', 'no-store').json(rows);
-});
+    WHERE v.user_id = $1
+    ORDER BY e.occurred_at DESC, e.id DESC LIMIT $2`, [req.session.userId, limit]);
+  res.set('Cache-Control', 'no-store').json(r.rows);
+}));
 
 // ---------- Protected pages ----------
 function requireLogin(req, res, next) {
@@ -587,11 +661,27 @@ app.get('/vehicle', requireLogin, (req, res) => {
 app.get('/', (req, res) => res.redirect('about.html'));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`GeofenceIT running at http://localhost:${PORT}`);
-  prune();
-  setInterval(prune, 6 * 60 * 60 * 1000);
-  setTimeout(pollOnce, 2000);
-  setInterval(pollOnce, POLL_MS);
+// ---------- Error handler (keeps database hiccups from crashing the server) ----------
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (res.headersSent) return next(err);
+  if (req.path.startsWith('/api')) return res.status(500).json({ error: 'Something went wrong. Try again.' });
+  res.status(500).send('Something went wrong.');
 });
+
+// ---------- Start ----------
+const PORT = process.env.PORT || 3000;
+initSchema()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`GeofenceIT running at http://localhost:${PORT}`);
+      prune();
+      setInterval(prune, 6 * 60 * 60 * 1000);
+      setTimeout(pollOnce, 2000);
+      setInterval(pollOnce, POLL_MS);
+    });
+  })
+  .catch((e) => {
+    console.error('Could not connect to the database:', e.message);
+    process.exit(1);
+  });

@@ -1,44 +1,64 @@
-(function () {
-  const $ = (id) => document.getElementById(id);
-  const POLL_MS = 10000;          // how often the page refreshes
-  const STALE_MS = 5 * 60 * 1000; // positions older than this are shown as "no recent data"
-  const HIDDEN_KEY = 'geofenceit.hiddenFences';
-  const TRACE_STYLE = { color: '#1a73e8', weight: 4, opacity: 0.85 };
 
-  // Opened from the Vehicle page's "View location" button: /home?vehicle=ID
+(function () {
+  // Short form for selecting HTML elements
+  const $ = (id) => document.getElementById(id);
+
+  const POLL_MS = 10000;          // Refreshes vehicle information every 10 seconds
+  const STALE_MS = 5 * 60 * 1000; // Checks if GPS data is older than 5 minutes
+  const HIDDEN_KEY = 'geofenceit.hiddenFences'; // Stores hidden geofences
+  const TRACE_STYLE = { color: '#1a73e8', weight: 4, opacity: 0.85 }; // Vehicle path style
+
+  // Gets the vehicle ID from the URL
   const focusId = Number(new URLSearchParams(location.search).get('vehicle')) || 0;
 
+  // Stores map layers and vehicle information
   let map, fenceLayer, vehicleLayer, traceLayer, crossLayer;
   let fences = [], vehicles = [], events = [];
-  const markers = new Map();
-  const traces = new Map(); // vehicleId -> { line, last }
+
+  const markers = new Map(); // Stores vehicle markers
+  const traces = new Map(); // Stores vehicle movement paths
+
   let traceDay = '', eventsSig = '', alertTarget = 0;
   let firstFit = true, timer;
 
-  // Geofences the user has switched OFF (new geofences are ON by default).
+  // Stores geofences switched off by the user
   let hidden = new Set();
   try { hidden = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]')); } catch (e) { /* ignore */ }
+
+  // Saves geofence selections in the browser
   const saveHidden = () => { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden])); } catch (e) { /* ignore */ } };
+
+  // Gets selected geofences
   const selected = () => fences.filter((g) => !hidden.has(g.id));
 
+  // ---------- API communication ----------
+
+  // Sends requests and receives data from the backend
   async function api(url, opts = {}) {
     const o = { method: opts.method || 'GET', headers: { 'Content-Type': 'application/json' } };
     if (o.method === 'POST') o.body = JSON.stringify(opts.body || {});
     const res = await fetch(url, o);
+
+    // Redirects users who are not signed in
     if (res.status === 401) { location.href = '/login.html?next=/home'; throw new Error('Not signed in.'); }
+
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Something went wrong. Try again.');
     return data;
   }
 
+  // Displays error messages
   const setError = (msg) => { $('page-error').textContent = msg; $('page-error').hidden = !msg; };
 
+  // Logs the user out
   $('logout').onclick = async (e) => {
     e.preventDefault();
     try { await api('/api/logout', { method: 'POST' }); } finally { location.href = '/login.html'; }
   };
 
-  // ---------- Geometry: is a point inside a geofence? ----------
+  // ---------- Geofence calculations ----------
+
+  // Calculates distance between two GPS coordinates
   function haversine(lat1, lng1, lat2, lng2) {
     const R = 6371000, rad = (d) => (d * Math.PI) / 180;
     const dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
@@ -46,6 +66,7 @@
     return 2 * R * Math.asin(Math.sqrt(a));
   }
 
+  // Checks if a coordinate is inside a polygon ring
   function inRing(lng, lat, ring) {
     let inside = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -55,12 +76,14 @@
     return inside;
   }
 
+  // Checks if a coordinate is inside a polygon and outside its holes
   function inPolygon(lng, lat, poly) { // poly = [outerRing, ...holes]
     if (!inRing(lng, lat, poly[0])) return false;
     for (let k = 1; k < poly.length; k++) if (inRing(lng, lat, poly[k])) return false;
     return true;
   }
 
+  // Checks whether a vehicle is inside a geofence
   function insideFence(g, lat, lng) {
     if (g.type === 'circle') return haversine(lat, lng, g.data.center[0], g.data.center[1]) <= g.data.radius;
     const d = g.data;
@@ -69,7 +92,9 @@
     return false;
   }
 
-  // ---------- Helpers ----------
+  // ---------- Formatting information ----------
+
+  // Shows how long ago a GPS position was received
   function ago(iso) {
     const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
     if (s < 60) return s + 's ago';
@@ -78,11 +103,16 @@
     return Math.round(s / 86400) + ' d ago';
   }
 
+  // Formats GPS coordinates and dates
   const coordText = (lat, lng) => 'Lat ' + lat.toFixed(5) + ', Lng ' + lng.toFixed(5);
   const fmtTime = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  // Gets the beginning of the current day
   const midnightISO = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
 
-  // Status is checked only against the geofences the user has selected
+  // ---------- Vehicle status ----------
+
+  // Checks whether vehicles are inside or outside selected geofences
   function statusOf(v) {
     if (!v.latest) return { cls: 'none', text: v.error || 'No position received yet', outside: false };
     const { lat, lng, time } = v.latest;
@@ -98,7 +128,9 @@
     return { cls, text, outside };
   }
 
-  // ---------- Map ----------
+  // ---------- Map initialization ----------
+
+  // Creates the map and its different layers
   function initMap() {
     map = L.map('map').setView([-1.286, 36.817], 11); // Nairobi
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -110,8 +142,10 @@
     vehicleLayer = L.featureGroup().addTo(map);
   }
 
+  // Geofence boundary style
   const FENCE_STYLE = { color: '#4a6fb0', weight: 2, fillOpacity: 0.15 };
 
+  // Displays selected geofences on the map
   function drawFenceLayers() {
     fenceLayer.clearLayers();
     selected().forEach((g) => {
@@ -123,10 +157,12 @@
     });
   }
 
+  // Updates the number of selected geofences
   function updateFenceCount() {
     $('fence-count').textContent = fences.length ? selected().length + ' of ' + fences.length + ' selected' : '';
   }
 
+  // Updates the map and event list when geofence selection changes
   function onSelectionChange() {
     drawFenceLayers();
     drawVehicles();
@@ -135,6 +171,7 @@
     updateFenceCount();
   }
 
+  // Creates the list of geofences with selection checkboxes
   function renderFenceList() {
     const ul = $('fence-list');
     ul.replaceChildren();
@@ -161,7 +198,9 @@
     updateFenceCount();
   }
 
-  // ---------- Today's path (blue line) ----------
+  // ---------- Vehicle movement paths ----------
+
+  // Loads today's vehicle movement paths
   async function loadTrace() {
     try {
       const data = await api('/api/trace?since=' + encodeURIComponent(midnightISO()));
@@ -176,7 +215,7 @@
     } catch (e) { /* the path is optional; the map still works without it */ }
   }
 
-  // Add the newest live point to the line without reloading everything
+  // Adds the latest GPS position to the vehicle path
   function extendTrace(v) {
     if (!v.latest || !v.latest.time) return;
     let t = traces.get(v.id);
@@ -186,11 +225,15 @@
     t.last = v.latest.time;
   }
 
-  // ---------- Geofence crossings ----------
+  // ---------- Geofence entry and exit events ----------
+
+  // Gets events belonging to visible geofences
   const visibleEvents = () => events.filter((e) => !hidden.has(e.geofence_id));
 
+  // Displays whether a vehicle entered or exited a geofence
   function eventLabel(e) { return (e.event === 'exit' ? 'Exited ' : 'Entered ') + e.geofence_name; }
 
+  // Displays the geofence crossing event list
   function renderEvents() {
     const ul = $('event-list');
     ul.replaceChildren();
@@ -210,6 +253,7 @@
     });
   }
 
+  // Displays event details when a crossing marker is clicked
   function eventPopup(e) {
     const box = document.createElement('div');
     const add = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; box.appendChild(d); };
@@ -220,7 +264,7 @@
     return box;
   }
 
-  // Dots on the map where today's crossings happened (red = exit, green = enter)
+  // Displays today's entry and exit points on the map
   function drawCrossings() {
     crossLayer.clearLayers();
     const start = midnightISO();
@@ -232,6 +276,7 @@
     });
   }
 
+  // Loads geofence entry and exit events
   async function loadEvents() {
     try {
       events = await api('/api/events?limit=100');
@@ -240,7 +285,9 @@
     } catch (e) { /* the log is optional */ }
   }
 
-  // ---------- Vehicles ----------
+  // ---------- Vehicle markers ----------
+
+  // Creates vehicle markers showing registration numbers
   function pinIcon(plate, cls) {
     const wrap = document.createElement('div');
     wrap.className = 'pin ' + cls;
@@ -250,6 +297,7 @@
     return L.divIcon({ className: 'pin-wrap', html: wrap, iconSize: [0, 0], iconAnchor: [0, 0] });
   }
 
+  // Displays vehicle information when a marker is clicked
   function popupFor(v, st) {
     const box = document.createElement('div');
     const add = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; box.appendChild(d); };
@@ -264,7 +312,9 @@
     return box;
   }
 
-  // Red strip at the top of the map while any vehicle is outside the selected geofences
+  // ---------- Outside-geofence alerts ----------
+
+  // Displays an alert when vehicles are outside selected geofences
   function updateAlert(outList) {
     const strip = $('alert-strip');
     const wasShown = !strip.hidden;
@@ -282,6 +332,9 @@
     if (wasShown !== !strip.hidden) setTimeout(() => map.invalidateSize(), 0); // map height changed
   }
 
+  // ---------- Updating vehicle information ----------
+
+  // Updates vehicle positions, status and vehicle list
   function drawVehicles() {
     const seen = new Set();
     const list = $('vehicle-list');
@@ -295,6 +348,7 @@
       if (st.cls === 'out') outCount++;
       if (st.outside) outList.push(v);
 
+      // Updates vehicle markers using the latest GPS coordinates
       if (v.latest) {
         seen.add(v.id);
         let m = markers.get(v.id);
@@ -305,6 +359,7 @@
         m.bindPopup(popupFor(v, st));
       }
 
+      // Displays vehicle names, registration numbers and status
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'vitem';
@@ -327,6 +382,8 @@
         }
       }
       btn.append(dot, body);
+
+      // Moves the map to the selected vehicle
       btn.onclick = () => {
         const m = markers.get(v.id);
         if (m) { map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 15)); m.openPopup(); }
@@ -335,10 +392,12 @@
       list.appendChild(li);
     });
 
+    // Removes markers for vehicles no longer displayed
     for (const [id, m] of markers) {
       if (!seen.has(id)) { vehicleLayer.removeLayer(m); markers.delete(id); }
     }
 
+    // Updates alerts and vehicle counts
     updateAlert(outList);
     $('no-vehicles').hidden = vehicles.length > 0;
     $('summary').textContent = vehicles.length
@@ -346,6 +405,9 @@
       : 'No vehicles added yet.';
   }
 
+  // ---------- Map view ----------
+
+  // Adjusts the map to show all visible features
   function fitAll() {
     const layers = [fenceLayer, vehicleLayer];
     if (map.hasLayer(traceLayer)) layers.push(traceLayer);
@@ -353,7 +415,9 @@
     if (b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom: 16 });
   }
 
-  // ---------- Data loading ----------
+  // ---------- Loading dashboard data ----------
+
+  // Loads geofences from the backend
   async function loadFences() {
     try {
       fences = await api('/api/geofences');
@@ -364,6 +428,7 @@
     } catch (e) { setError(e.message); }
   }
 
+  // Loads vehicle locations and updates the map
   async function loadVehicles() {
     try {
       vehicles = await api('/api/vehicles/locations');
@@ -379,6 +444,7 @@
     } catch (e) { setError(e.message); }
   }
 
+  // Refreshes vehicle locations and events automatically
   function schedule() {
     clearTimeout(timer);
     timer = setTimeout(async () => {
@@ -390,20 +456,38 @@
     }, POLL_MS);
   }
 
-  // ---------- Controls ----------
+  // ---------- Dashboard controls ----------
+
+  // Refreshes all dashboard information
   $('refresh').onclick = async () => { await loadFences(); await loadTrace(); await loadEvents(); await loadVehicles(); };
+
+  // Fits the map to all visible features
   $('fit').onclick = fitAll;
+
+  // Selects all geofences
   $('fences-all').onclick = () => { hidden.clear(); saveHidden(); renderFenceList(); onSelectionChange(); };
+
+  // Deselects all geofences
   $('fences-none').onclick = () => { fences.forEach((g) => hidden.add(g.id)); saveHidden(); renderFenceList(); onSelectionChange(); };
+
+  // Shows or hides vehicle movement paths
   $('show-path').onchange = (e) => { if (e.target.checked) map.addLayer(traceLayer); else map.removeLayer(traceLayer); };
+
+  // Shows or hides geofence crossing points
   $('show-cross').onchange = (e) => { if (e.target.checked) map.addLayer(crossLayer); else map.removeLayer(crossLayer); };
+
+  // Moves the map to the vehicle involved in an alert
   $('alert-go').onclick = () => {
     const m = markers.get(alertTarget);
     if (m) { map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 16)); m.openPopup(); }
   };
+
+  // Refreshes vehicle information when returning to the dashboard tab
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadVehicles(); loadEvents(); } });
 
-  // ---------- Start ----------
+  // ---------- Starting the dashboard ----------
+
+  // Initializes the map and loads dashboard information
   initMap();
   (async () => {
     await loadFences();

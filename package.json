@@ -10,14 +10,17 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "commonjs",
   "dependencies": {
     "bcryptjs": "^3.0.3",
-    "better-sqlite3": "^13.0.3",
+    "connect-pg-simple": "^10.0.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.2",
     "express-session": "^1.19.0",
-    "helmet": "^8.3.0"
+    "helmet": "^8.3.0",
+    "pg": "^8.23.1"
   }
 }
